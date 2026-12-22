@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Grand City VI</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#87b9d5;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;touch-action:none}
+#game{position:fixed;inset:0}canvas{display:block}
+#hud{position:fixed;inset:0;pointer-events:none;color:white;text-shadow:0 2px 5px #000}
+#top{position:absolute;top:12px;left:12px;right:12px;display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+.panel{background:#071522a8;border:1px solid #ffffff35;border-radius:12px;padding:9px 12px;backdrop-filter:blur(8px);font-size:12px}
+#brand{font-weight:900;letter-spacing:1.5px;font-size:14px}#stats{display:flex;gap:7px;flex-wrap:wrap;justify-content:flex-end}
+#help{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);text-align:center;background:#06111bcc;padding:14px 18px;border:1px solid #ffffff40;border-radius:14px;max-width:85%;font-size:13px;transition:opacity .5s}
+#crosshair{position:absolute;left:50%;top:50%;width:7px;height:7px;border:1px solid #ffffffcc;border-radius:50%;transform:translate(-50%,-50%);opacity:.8}
+#bottom{position:absolute;bottom:16px;left:14px;right:14px;display:flex;justify-content:space-between;align-items:end}
+#stickArea{width:130px;height:130px;position:relative;pointer-events:auto;border-radius:50%;background:#06152255;border:1px solid #ffffff55;touch-action:none}
+#stick{width:54px;height:54px;border-radius:50%;position:absolute;left:38px;top:38px;background:#ffffffa8;border:2px solid white;box-shadow:0 3px 12px #0008}
+#buttons{display:grid;grid-template-columns:repeat(2,66px);gap:9px;pointer-events:auto}
+.ctrl{height:58px;border-radius:16px;border:1px solid #ffffff80;background:#071522b8;color:white;font-weight:800;font-size:12px;touch-action:none;box-shadow:0 4px 12px #0005}
+.ctrl:active{background:#2a91bccc}
+#lookHint{position:absolute;bottom:155px;right:15px;font-size:10px;opacity:.8;text-align:right}
+#toast{position:absolute;bottom:155px;left:50%;transform:translateX(-50%);background:#071522bb;padding:8px 12px;border-radius:10px;font-size:12px;opacity:0;transition:opacity .2s}
+#footer{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);font-size:9px;opacity:.65;white-space:nowrap}
+@media(min-width:800px){#stickArea,#buttons{opacity:.8}#help{max-width:500px}}
+</style>
+</head>
+<body>
+<div id="game"></div>
+<div id="hud">
+ <div id="top">
+  <div class="panel"><div id="brand">GRAND CITY <span style="color:#70e0bd">VI</span></div><div>OPEN WORLD • 2026</div></div>
+  <div id="stats">
+   <div class="panel">HEALTH <b style="color:#7df0ad">100</b></div>
+   <div class="panel">CASH <b style="color:#7df0ad">$2,500</b></div>
+   <div class="panel" id="fps">FPS --</div>
+  </div>
+ </div>
+ <div id="crosshair"></div>
+ <div id="help"><b>WELCOME TO GRAND CITY</b><br><br>Explore a small 3D city in first person.<br>Desktop: WASD move · Mouse look · Space jump · Shift sprint<br>Phone: joystick move · drag the right side to look · buttons to jump/run<br><br><b>Tap START to enter the city</b><br><button id="start" class="ctrl" style="height:38px;padding:0 22px;margin-top:10px">START GAME</button></div>
+ <div id="bottom">
+  <div id="stickArea"><div id="stick"></div></div>
+  <div id="buttons">
+   <button class="ctrl" id="jump">JUMP</button>
+   <button class="ctrl" id="run">RUN</button>
+  </div>
+ </div>
+ <div id="lookHint">DRAG RIGHT SIDE<br>TO LOOK AROUND</div>
+ <div id="toast"></div>
+ <div id="footer">Adaptive mobile graphics • Three.js • 60 FPS target</div>
+</div>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+
+const mount=document.getElementById('game');
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x9cc9df);
+scene.fog=new THREE.Fog(0x9cc9df,48,175);
+const camera=new THREE.PerspectiveCamera(76,innerWidth/innerHeight,.08,260);
+camera.rotation.order='YXZ';
+const isMobile = matchMedia('(pointer: coarse)').matches || innerWidth < 800;
+const renderer=new THREE.WebGLRenderer({antialias:!isMobile,powerPreference:'high-performance',stencil:false});
+renderer.setSize(innerWidth,innerHeight);
+let renderScale = isMobile ? 1.15 : 1.5;
+renderer.setPixelRatio(Math.min(devicePixelRatio,renderScale));
+renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.outputColorSpace=THREE.SRGBColorSpace;
+renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.12;
+mount.appendChild(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0xd9efff,0x58604b,2.0));
+const sun=new THREE.DirectionalLight(0xffedcf,3.0);sun.position.set(-35,65,25);sun.castShadow=true;
+sun.shadow.mapSize.set(isMobile ? 768 : 1024,isMobile ? 768 : 1024);sun.shadow.camera.left=-75;sun.shadow.camera.right=75;sun.shadow.camera.top=75;sun.shadow.camera.bottom=-75;sun.shadow.bias=-.0003;scene.add(sun);
+
+const mat=(color,rough=.85,metal=0)=>new THREE.MeshStandardMaterial({color,roughness:rough,metalness:metal});
+const grass=mat(0x66885a),road=mat(0x30363c),sidewalk=mat(0xb6b5a8),white=mat(0xe9e5d4);
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(240,240),grass);ground.rotation.x=-Math.PI/2;ground.position.y=-.08;ground.receiveShadow=true;scene.add(ground);
+const solids=[];
+function box(x,y,z,w,h,d,material,collide=true){
+ const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material);m.position.set(x,y+h/2,z);m.castShadow=true;m.receiveShadow=true;scene.add(m);
+ if(collide)solids.push({minX:x-w/2,maxX:x+w/2,minZ:z-d/2,maxZ:z+d/2,minY:y,maxY:y+h});
+ return m;
+}
+// road network
+for(let i=-2;i<=2;i++){
+ const p=i*32;
+ const r1=new THREE.Mesh(new THREE.PlaneGeometry(240,12),road);r1.rotation.x=-Math.PI/2;r1.position.set(0,.005,p);scene.add(r1);
+ const r2=new THREE.Mesh(new THREE.PlaneGeometry(12,240),road);r2.rotation.x=-Math.PI/2;r2.position.set(p,.006,0);scene.add(r2);
+ for(let k=-9;k<=9;k++){
+  const dash1=new THREE.Mesh(new THREE.PlaneGeometry(3,.16),white);dash1.rotation.x=-Math.PI/2;dash1.position.set(k*12,.018,p);scene.add(dash1);
+  const dash2=new THREE.Mesh(new THREE.PlaneGeometry(.16,3),white);dash2.rotation.x=-Math.PI/2;dash2.position.set(p,.019,k*12);scene.add(dash2);
+ }
+}
+// sidewalks around blocks
+for(let x=-2;x<=2;x++)for(let z=-2;z<=2;z++){
+ const cx=x*32,cz=z*32;
+ for(const [sx,sz] of [[-10,-10],[10,-10],[-10,10],[10,10]]){
+  const w=8+Math.random()*4,d=8+Math.random()*4,h=10+Math.random()*Math.random()*30;
+  const palette=[0xd3bba0,0x9baeb5,0xd8d4c8,0xb5a2a0,0x879b9c,0xe0c58d];
+  const buildingMat=mat(palette[Math.floor(Math.random()*palette.length)]);
+  const b=box(cx+sx,0,cz+sz,w,h,d,buildingMat);
+  // roof lip and windows
+  box(cx+sx,h,cz+sz,w+.15,.35,d+.15,mat(0x59636a),false);
+  const winMat=new THREE.MeshStandardMaterial({color:0x6fb4c8,roughness:.28,metalness:.35,emissive:0x102d38});
+  for(let floor=1;floor<Math.min(7,Math.floor(h/3));floor++){
+   for(let side=-1;side<=1;side+=2){
+    const win=new THREE.Mesh(new THREE.BoxGeometry(1.05,1.25,.08),winMat);
+    win.position.set(cx+sx+side*(w/2+.045),floor*3,cz+sz+d/2+.05);scene.add(win);
+   }
+  }
+ }
+}
+// street trees
+const trunkMat=mat(0x765039),leafMat=mat(0x276b45);
+for(let i=-8;i<=8;i++)for(const side of [-1,1]){
+ const x=i*12,z=side*8.2;
+ if(Math.abs(x%32)<7)continue;
+ const trunk=new THREE.Mesh(new THREE.CylinderGeometry(.18,.25,2.8,7),trunkMat);trunk.position.set(x,1.4,z);trunk.castShadow=true;scene.add(trunk);
+ const crown=new THREE.Mesh(new THREE.SphereGeometry(1.25,9,7),leafMat);crown.position.set(x,3.4,z);crown.scale.set(1,1.25,1);crown.castShadow=true;scene.add(crown);
+}
+// decorative parked cars
+const carColors=[0xb52e31,0x233d65,0xd8d5c8,0x24282d,0xc18b32];
+for(let i=0;i<18;i++){
+ const x=(Math.floor(Math.random()*9)-4)*12+(Math.random()>.5?2:-2),z=(Math.floor(Math.random()*9)-4)*12+(Math.random()>.5?6:-6);
+ if(Math.abs(x%32)<5&&Math.abs(z%32)<5)continue;
+ const body=mat(carColors[i%carColors.length],.35,.35);
+ const car=new THREE.Group();
+ const base=new THREE.Mesh(new THREE.BoxGeometry(2.0,.7,4.1),body);base.position.y=.75;base.castShadow=true;car.add(base);
+ const cabin=new THREE.Mesh(new THREE.BoxGeometry(1.65,.72,2.0),mat(0x293d49,.25,.25));cabin.position.set(0,1.38,-.15);cabin.castShadow=true;car.add(cabin);
+ for(const wx of [-.85,.85])for(const wz of [-1.35,1.35]){
+  const wheel=new THREE.Mesh(new THREE.CylinderGeometry(.34,.34,.18,12),mat(0x17191b));wheel.rotation.z=Math.PI/2;wheel.position.set(wx,.42,wz);car.add(wheel);
+ }
+ car.position.set(x,0,z);scene.add(car);
+}
+// player physics
+const player={x:0,z:5,y:1.7,vy:0,yaw:0,pitch:0,onGround:true};
+const radius=.38,eyeHeight=1.62;
+let started=false,moveX=0,moveZ=0,joyX=0,joyZ=0,keyX=0,keyZ=0,running=false,jumpQueued=false,last=performance.now(),frames=0,fpsTime=last,slowFrames=0,fastFrames=0;
+const toast=document.getElementById('toast');
+function say(s){toast.textContent=s;toast.style.opacity=1;clearTimeout(say.t);say.t=setTimeout(()=>toast.style.opacity=0,1700)}
+function collides(nx,nz){
+ for(const b of solids){
+  if(player.y-1.5>b.maxY||player.y<b.minY-1)continue;
+  const px=Math.max(b.minX,Math.min(nx,b.maxX)),pz=Math.max(b.minZ,Math.min(nz,b.maxZ));
+  if((nx-px)**2+(nz-pz)**2<radius*radius)return true;
+ }
+ return false;
+}
+function update(dt){
+ if(!started)return;
+ const forward=new THREE.Vector3(-Math.sin(player.yaw),0,-Math.cos(player.yaw));
+ const right=new THREE.Vector3(Math.cos(player.yaw),0,-Math.sin(player.yaw));
+ const wish=forward.multiplyScalar(-(joyZ+keyZ)).add(right.multiplyScalar(joyX+keyX));
+ if(wish.lengthSq()>1)wish.normalize();
+ const speed=running?8.2:4.6;
+ const dx=wish.x*speed*dt,dz=wish.z*speed*dt;
+ if(!collides(player.x+dx,player.z))player.x+=dx;
+ if(!collides(player.x,player.z+dz))player.z+=dz;
+ if(jumpQueued&&player.onGround){player.vy=7.2;player.onGround=false;say('Jump');}
+ jumpQueued=false;
+ player.vy-=19.5*dt;player.y+=player.vy*dt;
+ if(player.y<=eyeHeight){player.y=eyeHeight;player.vy=0;player.onGround=true;}
+ // world boundary
+ player.x=THREE.MathUtils.clamp(player.x,-112,112);player.z=THREE.MathUtils.clamp(player.z,-112,112);
+ camera.position.set(player.x,player.y,player.z);
+ camera.rotation.set(player.pitch,player.yaw,0,'YXZ');
+}
+function loop(now){
+ requestAnimationFrame(loop);
+ const dt=Math.min((now-last)/1000,.035);last=now;update(dt);renderer.render(scene,camera);
+ frames++;if(now-fpsTime>1000){
+ const measured=Math.round(frames*1000/(now-fpsTime));
+ document.getElementById('fps').textContent='FPS '+measured;
+ // Automatically trade a little render resolution for smoother gameplay.
+ if(isMobile){
+   if(measured<48){slowFrames++;fastFrames=0;}
+   else if(measured>57){fastFrames++;slowFrames=0;}
+   else {slowFrames=0;fastFrames=0;}
+   if(slowFrames>=2 && renderScale>0.82){renderScale=Math.max(0.82,renderScale-0.10);renderer.setPixelRatio(Math.min(devicePixelRatio,renderScale));slowFrames=0;}
+   if(fastFrames>=5 && renderScale<1.20){renderScale=Math.min(1.20,renderScale+0.05);renderer.setPixelRatio(Math.min(devicePixelRatio,renderScale));fastFrames=0;}
+ }
+ frames=0;fpsTime=now;
+}
+}
+requestAnimationFrame(loop);
+function resize(){camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);let renderScale = isMobile ? 1.15 : 1.5;
+renderer.setPixelRatio(Math.min(devicePixelRatio,renderScale));}
+addEventListener('resize',resize);
+document.getElementById('start').addEventListener('click',()=>{started=true;document.getElementById('help').style.opacity=0;setTimeout(()=>document.getElementById('help').style.display='none',550);say('Welcome to Grand City. Explore freely.');});
+const keys={};
+addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='Space'){jumpQueued=true;e.preventDefault();}if(e.code==='ShiftLeft'||e.code==='ShiftRight')running=true;});
+addEventListener('keyup',e=>{keys[e.code]=false;if(e.code==='ShiftLeft'||e.code==='ShiftRight')running=false;});
+function keyboard(){keyX=(keys.KeyD?1:0)-(keys.KeyA?1:0);keyZ=(keys.KeyS?1:0)-(keys.KeyW?1:0);}
+// mouse look
+let mouseDown=false,lastMX=0,lastMY=0;
+renderer.domElement.addEventListener('click',()=>{if(started&&innerWidth>800)renderer.domElement.requestPointerLock?.();});
+document.addEventListener('mousemove',e=>{if(document.pointerLockElement===renderer.domElement){player.yaw-=e.movementX*.0022;player.pitch-=e.movementY*.0022;player.pitch=THREE.MathUtils.clamp(player.pitch,-1.45,1.45);}});
+renderer.domElement.addEventListener('touchstart',e=>{for(const t of e.changedTouches){if(t.clientX>innerWidth*.38&&!e.target.closest('#stickArea')){mouseDown=true;lastMX=t.clientX;lastMY=t.clientY;}}},{passive:false});
+renderer.domElement.addEventListener('touchmove',e=>{for(const t of e.changedTouches){if(mouseDown&&t.clientX>innerWidth*.30){const dx=t.clientX-lastMX,dy=t.clientY-lastMY;player.yaw-=dx*.006;player.pitch-=dy*.005;player.pitch=THREE.MathUtils.clamp(player.pitch,-1.4,1.4);lastMX=t.clientX;lastMY=t.clientY;}}},{passive:false});
+renderer.domElement.addEventListener('touchend',()=>mouseDown=false);
+// virtual joystick
+const area=document.getElementById('stickArea'),stick=document.getElementById('stick');let stickId=null;
+function stickMove(e){const r=area.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2;let dx=e.clientX-cx,dy=e.clientY-cy;const len=Math.hypot(dx,dy),max=43;if(len>max){dx=dx/len*max;dy=dy/len*max;}stick.style.transform=`translate(${dx}px,${dy}px)`;joyX=dx/max;joyZ=dy/max;}
+area.addEventListener('pointerdown',e=>{stickId=e.pointerId;area.setPointerCapture(stickId);stickMove(e);});
+area.addEventListener('pointermove',e=>{if(e.pointerId===stickId)stickMove(e);});
+function resetStick(e){if(e.pointerId===stickId){stickId=null;stick.style.transform='';joyX=0;joyZ=0;}}
+area.addEventListener('pointerup',resetStick);area.addEventListener('pointercancel',resetStick);
+document.getElementById('jump').addEventListener('pointerdown',e=>{e.preventDefault();jumpQueued=true;});
+const runBtn=document.getElementById('run');runBtn.addEventListener('pointerdown',e=>{e.preventDefault();running=true;});['pointerup','pointercancel','pointerleave'].forEach(ev=>runBtn.addEventListener(ev,()=>running=false));
+setInterval(keyboard,16);
+</script>
+</body>
+</html>
